@@ -1439,40 +1439,6 @@ function prevNewsSlide() {
       startAutoSlide();
     }
 
-    // 3. เรนเดอร์การ์ดข่าวสาร 3 อันล่าง
-    function renderHomeNewsCards(lang) {
-      const track = document.getElementById("latestNewsTrack");
-      if (!track) return;
-      track.innerHTML = "";
-
-      const latestThree = (typeof newsData !== "undefined") ? newsData.slice(0, 3) : [];
-
-      latestThree.forEach(news => {
-        const title = lang === "en" ? news.titleEn : news.titleTh;
-        const excerpt = lang === "en" ? news.excerptEn : news.excerptTh;
-        const dateStr = lang === "en" ? (news.dateEn || news.date) : news.date;
-        const readMoreText = lang === "en" ? "Read More →" : "อ่านเพิ่มเติม →";
-        const targetLink = news.link || `news-detail.html?id=${news.id}`;
-
-        const cardHTML = `
-          <article class="news-card">
-            <a href="${targetLink}">
-              <div class="news-img-wrapper">
-                <img src="${news.image}" alt="${title}" class="news-thumb" onerror="this.src='https://via.placeholder.com/400x250?text=No+Image'">
-              </div>
-            </a>
-            <div class="news-content">
-              <span class="news-date">${dateStr}</span>
-              <h3><a href="${targetLink}">${title}</a></h3>
-              <p>${excerpt}</p>
-              <a href="${targetLink}" class="read-more-link">${readMoreText}</a>
-            </div>
-          </article>
-        `;
-        track.insertAdjacentHTML("beforeend", cardHTML);
-      });
-    }
-
     // 4. ระบบสลับภาษา
     function setLanguage(language) {
       document.documentElement.lang = language;
