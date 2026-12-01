@@ -671,6 +671,48 @@
       background: var(--blue);
     }
 
+    /* News slider interaction improvements */
+    
+    .news-cards-track {
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: pan-y;
+      will-change: transform;
+    }
+    
+    .news-cards-track:active {
+      cursor: grabbing;
+    }
+    
+    .news-cards-track a {
+      -webkit-user-drag: none;
+    }
+    
+    .news-cards-track img {
+      pointer-events: none;
+      -webkit-user-drag: none;
+      user-select: none;
+    }
+    
+    .news-slider-btn {
+      cursor: pointer;
+      z-index: 2;
+    }
+    
+    .news-slider-btn:focus-visible,
+    .news-slider-dot:focus-visible,
+    .carousel-dot:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 3px;
+    }
+    
+    .news-slider-btn:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+    }
+
+
     /* =====================================
        FOOTER
     ===================================== */
@@ -2463,31 +2505,1119 @@ These efforts establish a crucial foundation connecting biodiversity conservatio
     // PAGE VISIBILITY
     // =====================================
 
-    document.addEventListener("visibilitychange", function () {
 
-      if (document.hidden) {
+document.addEventListener("DOMContentLoaded", function () {
 
-        stopNewsTimer();
+  "use strict";
 
-        if (heroTimer) {
+  const SITE_BASE = "/catfish-bioresource/";
 
-          clearInterval(heroTimer);
+  const toggle = document.getElementById("languageToggle");
 
-          heroTimer = null;
+  const heroTrack = document.getElementById("heroCarouselTrack");
+  const heroDots = document.getElementById("heroCarouselDots");
 
-        }
+  const newsTrack = document.getElementById("latestNewsTrack");
+  const newsContainer = document.getElementById("newsSliderContainer");
+  const newsDots = document.getElementById("newsSliderDots");
 
-      } else {
+  const newsPrev = document.getElementById("newsPrev");
+  const newsNext = document.getElementById("newsNext");
 
-        startNewsTimer();
+  let currentLanguage = "en";
 
-        renderHeroCarousel();
+  let heroIndex = 0;
+  let heroTimer = null;
+
+  let newsIndex = 0;
+  let newsCount = 0;
+  let newsTimer = null;
+
+  let newsPaused = false;
+  let suppressClick = false;
+
+  let resizeTimer = null;
+  let heroRenderToken = 0;
+
+  // =====================================
+  // DATA HELPERS
+  // =====================================
+
+  function getAllNews() {
+
+    if (
+      typeof newsData !== "undefined" &&
+      Array.isArray(newsData)
+    ) {
+      return newsData;
+    }
+
+    console.error("news-data.js is unavailable.");
+
+    return [];
+
+  }
+
+  function getImagePath(path) {
+
+    if (!path) return "";
+
+    const value = String(path).trim();
+
+    if (/^(https?:|data:|blob:|\/\/)/i.test(value)) {
+      return value;
+    }
+
+    if (value.startsWith(SITE_BASE)) {
+      return value;
+    }
+
+    return SITE_BASE + value
+      .replace(/^\/+/, "")
+      .replace(/^\.?\//, "");
+
+  }
+
+  function escapeHTML(value) {
+
+    return String(value ?? "").replace(/[&<>"']/g, function (char) {
+
+      return {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[char];
+
+    });
+
+  }
+
+  function getTitle(news, language) {
+
+    return language === "th"
+      ? (news.titleTh || news.titleEn || "")
+      : (news.titleEn || news.titleTh || "");
+
+  }
+
+  function getExcerpt(news, language) {
+
+    return language === "th"
+      ? (news.excerptTh || news.titleTh || "")
+      : (news.excerptEn || news.titleEn || "");
+
+  }
+
+  function getNewsLink(news) {
+
+    return news.link ||
+      "news-detail.html?id=" +
+      encodeURIComponent(news.id || "");
+
+  }
+
+  function getVisibleCount() {
+
+    if (window.innerWidth <= 520) return 1;
+
+    if (window.innerWidth <= 800) return 2;
+
+    return 3;
+
+  }
+
+  // =====================================
+  // HERO CAROUSEL
+  // Image Only
+  // =====================================
+
+  function stopHeroTimer() {
+
+    if (heroTimer) {
+
+      clearInterval(heroTimer);
+
+      heroTimer = null;
+
+    }
+
+  }
+
+  function startHeroTimer() {
+
+    stopHeroTimer();
+
+    const slides = heroTrack
+      ? heroTrack.querySelectorAll(".carousel-slide")
+      : [];
+
+    if (slides.length <= 1 || document.hidden) return;
+
+    heroTimer = setInterval(function () {
+
+      heroIndex = (heroIndex + 1) % slides.length;
+
+      updateHero();
+
+    }, 5000);
+
+  }
+
+  function updateHero() {
+
+    if (!heroTrack || !heroDots) return;
+
+    const slides = heroTrack.querySelectorAll(".carousel-slide");
+
+    const dots = heroDots.querySelectorAll(".carousel-dot");
+
+    if (!slides.length) return;
+
+    heroIndex = Math.max(
+      0,
+      Math.min(heroIndex, slides.length - 1)
+    );
+
+    heroTrack.style.transform =
+      "translateX(-" + (heroIndex * 100) + "%)";
+
+    dots.forEach(function (dot, index) {
+
+      dot.classList.toggle(
+        "active",
+        index === heroIndex
+      );
+
+    });
+
+  }
+
+  async function renderHeroCarousel() {
+
+    if (!heroTrack || !heroDots) return;
+
+    const renderToken = ++heroRenderToken;
+
+    stopHeroTimer();
+
+    heroIndex = 0;
+
+    heroTrack.innerHTML = "";
+    heroDots.innerHTML = "";
+
+    const allNews = getAllNews();
+
+    const imageNews = allNews.filter(function (news) {
+
+      return news.image &&
+        String(news.image).trim() !== "";
+
+    });
+
+    if (!imageNews.length) {
+
+      heroTrack.innerHTML = `
+        <div style="
+          width:100%;
+          min-height:250px;
+          display:flex;
+          justify-content:center;
+          align-items:center;
+          color:#64748b;
+          background:#f1f5f9;
+        ">
+          No banner images available
+        </div>
+      `;
+
+      return;
+
+    }
+
+    // Check images before creating slides
+
+    const validNews = await Promise.all(
+
+      imageNews.map(function (news) {
+
+        return new Promise(function (resolve) {
+
+          const image = new Image();
+
+          image.onload = function () {
+
+            resolve({
+              news: news,
+              src: image.src
+            });
+
+          };
+
+          image.onerror = function () {
+
+            console.error(
+              "Hero image failed:",
+              image.src
+            );
+
+            resolve(null);
+
+          };
+
+          image.src = getImagePath(news.image);
+
+        });
+
+      })
+
+    );
+
+    if (renderToken !== heroRenderToken) return;
+
+    const slides = validNews.filter(Boolean);
+
+    if (!slides.length) {
+
+      heroTrack.innerHTML = `
+        <div style="
+          width:100%;
+          min-height:250px;
+          display:flex;
+          justify-content:center;
+          align-items:center;
+          background:#f1f5f9;
+          color:#64748b;
+        ">
+          Unable to load banner images
+        </div>
+      `;
+
+      return;
+
+    }
+
+    slides.forEach(function (item, index) {
+
+      const news = item.news;
+
+      const slide = document.createElement("div");
+
+      slide.className = "carousel-slide";
+
+      const img = document.createElement("img");
+
+      img.src = item.src;
+
+      img.alt = getTitle(news, currentLanguage) ||
+        "CATFISH BIORESOURCE";
+
+      img.loading = index === 0 ? "eager" : "lazy";
+
+      img.decoding = "async";
+
+      slide.appendChild(img);
+
+      if (news.link || news.id) {
+
+        slide.addEventListener("click", function () {
+
+          window.location.href = getNewsLink(news);
+
+        });
+
+      }
+
+      heroTrack.appendChild(slide);
+
+      const dot = document.createElement("button");
+
+      dot.type = "button";
+
+      dot.className =
+        "carousel-dot" +
+        (index === 0 ? " active" : "");
+
+      dot.setAttribute(
+        "aria-label",
+        "Go to banner " + (index + 1)
+      );
+
+      dot.addEventListener("click", function () {
+
+        heroIndex = index;
+
+        updateHero();
+
+        startHeroTimer();
+
+      });
+
+      heroDots.appendChild(dot);
+
+    });
+
+    updateHero();
+
+    startHeroTimer();
+
+  }
+
+  // =====================================
+  // NEWS SLIDER
+  // =====================================
+
+  function stopNewsTimer() {
+
+    if (newsTimer) {
+
+      clearInterval(newsTimer);
+
+      newsTimer = null;
+
+    }
+
+  }
+
+  function startNewsTimer() {
+
+    stopNewsTimer();
+
+    if (
+      newsPaused ||
+      document.hidden ||
+      newsCount <= 1
+    ) return;
+
+    newsTimer = setInterval(function () {
+
+      nextNews();
+
+    }, 4500);
+
+  }
+
+  function restartNewsTimer() {
+
+    stopNewsTimer();
+
+    startNewsTimer();
+
+  }
+
+  function getNewsStep() {
+
+    if (!newsTrack || !newsTrack.children.length) {
+      return 0;
+    }
+
+    const card = newsTrack.children[0];
+
+    const styles = window.getComputedStyle(newsTrack);
+
+    const gap = parseFloat(styles.columnGap) || 0;
+
+    return card.getBoundingClientRect().width + gap;
+
+  }
+
+  function updateNewsPosition(animate = true) {
+
+    if (!newsTrack) return;
+
+    const step = getNewsStep();
+
+    newsTrack.style.transition = animate
+      ? "transform .55s ease-in-out"
+      : "none";
+
+    newsTrack.style.transform =
+      "translate3d(-" + (newsIndex * step) + "px, 0, 0)";
+
+    if (newsDots) {
+
+      newsDots.querySelectorAll(".news-slider-dot")
+        .forEach(function (dot, index) {
+
+          dot.classList.toggle(
+            "active",
+            index === newsIndex % Math.max(newsCount, 1)
+          );
+
+        });
+
+    }
+
+  }
+
+  function nextNews() {
+
+    if (newsCount <= 1) return;
+
+    newsIndex++;
+
+    updateNewsPosition(true);
+
+  }
+
+  function previousNews() {
+
+    if (newsCount <= 1) return;
+
+    if (newsIndex <= 0) {
+
+      newsIndex = newsCount;
+
+      updateNewsPosition(false);
+
+      // Force browser layout before reverse movement
+
+      newsTrack.offsetHeight;
+
+      newsIndex = newsCount - 1;
+
+      updateNewsPosition(true);
+
+    } else {
+
+      newsIndex--;
+
+      updateNewsPosition(true);
+
+    }
+
+  }
+
+  function goToNews(index) {
+
+    if (newsCount <= 1) return;
+
+    newsIndex = Math.max(
+      0,
+      Math.min(index, newsCount - 1)
+    );
+
+    updateNewsPosition(true);
+
+    restartNewsTimer();
+
+  }
+
+  // =====================================
+  // NEWS CARD
+  // =====================================
+
+  function createNewsCard(news, language) {
+
+    const title = getTitle(news, language);
+
+    const excerpt = getExcerpt(news, language);
+
+    const date = language === "th"
+      ? (news.date || "")
+      : (news.dateEn || news.date || "");
+
+    const image = getImagePath(news.image);
+
+    const link = getNewsLink(news);
+
+    const readMore = language === "th"
+      ? "อ่านเพิ่มเติม →"
+      : "Read More →";
+
+    const article = document.createElement("article");
+
+    article.className = "news-card";
+
+    article.innerHTML = `
+
+      <a href="${escapeHTML(link)}">
+
+        <div class="news-img-wrapper">
+
+          <img
+            src="${escapeHTML(image)}"
+            alt="${escapeHTML(title)}"
+            class="news-thumb"
+            loading="lazy"
+            decoding="async"
+          >
+
+        </div>
+
+      </a>
+
+      <div class="news-content">
+
+        <span class="news-date">
+          ${escapeHTML(date)}
+        </span>
+
+        <h3>
+
+          <a href="${escapeHTML(link)}">
+            ${escapeHTML(title)}
+          </a>
+
+        </h3>
+
+        <p>
+          ${escapeHTML(excerpt)}
+        </p>
+
+        <a
+          href="${escapeHTML(link)}"
+          class="read-more-link"
+        >
+          ${readMore}
+        </a>
+
+      </div>
+
+    `;
+
+    const img = article.querySelector(".news-thumb");
+
+    img.addEventListener("error", function () {
+
+      console.error(
+        "News image failed:",
+        img.src
+      );
+
+      img.style.display = "none";
+
+      const wrapper = img.closest(".news-img-wrapper");
+
+      if (wrapper) {
+
+        wrapper.style.display = "flex";
+
+        wrapper.style.alignItems = "center";
+
+        wrapper.style.justifyContent = "center";
+
+        wrapper.textContent = "Image unavailable";
 
       }
 
     });
 
+    return article;
+
+  }
+
+  // =====================================
+  // RENDER NEWS
+  // =====================================
+
+  function renderHomeNewsCards(language) {
+
+    if (!newsTrack) return;
+
+    stopNewsTimer();
+
+    newsTrack.innerHTML = "";
+
+    if (newsDots) newsDots.innerHTML = "";
+
+    newsIndex = 0;
+
+    const allNews = getAllNews();
+
+    newsCount = allNews.length;
+
+    if (!newsCount) {
+
+      newsTrack.innerHTML = `
+        <p style="padding:20px;color:#64748b;">
+          No news available.
+        </p>
+      `;
+
+      return;
+
+    }
+
+    // Original cards
+
+    allNews.forEach(function (news) {
+
+      newsTrack.appendChild(
+        createNewsCard(news, language)
+      );
+
+    });
+
+    // Clone cards for infinite forward sliding
+
+    const cloneCount = Math.min(
+      getVisibleCount(),
+      newsCount
+    );
+
+    for (let i = 0; i < cloneCount; i++) {
+
+      newsTrack.appendChild(
+        createNewsCard(allNews[i], language)
+      );
+
+    }
+
+    // Pagination dots
+
+    if (newsDots) {
+
+      allNews.forEach(function (news, index) {
+
+        const dot = document.createElement("button");
+
+        dot.type = "button";
+
+        dot.className =
+          "news-slider-dot" +
+          (index === 0 ? " active" : "");
+
+        dot.setAttribute(
+          "aria-label",
+          "Go to news " + (index + 1)
+        );
+
+        dot.addEventListener("click", function () {
+
+          goToNews(index);
+
+        });
+
+        newsDots.appendChild(dot);
+
+      });
+
+    }
+
+    updateNewsPosition(false);
+
+    initNewsSlider();
+
+  }
+
+  // =====================================
+  // NEWS SLIDER EVENTS
+  // =====================================
+
+  function initNewsSlider() {
+
+    if (!newsTrack || !newsContainer) return;
+
+    // Previous
+
+    if (newsPrev) {
+
+      newsPrev.onclick = function () {
+
+        previousNews();
+
+        restartNewsTimer();
+
+      };
+
+    }
+
+    // Next
+
+    if (newsNext) {
+
+      newsNext.onclick = function () {
+
+        nextNews();
+
+        restartNewsTimer();
+
+      };
+
+    }
+
+    // Pause on hover
+
+    newsContainer.onmouseenter = function () {
+
+      newsPaused = true;
+
+      stopNewsTimer();
+
+    };
+
+    newsContainer.onmouseleave = function () {
+
+      newsPaused = false;
+
+      startNewsTimer();
+
+    };
+
+    // Pause on keyboard focus
+
+    newsContainer.onfocusin = function () {
+
+      newsPaused = true;
+
+      stopNewsTimer();
+
+    };
+
+    newsContainer.onfocusout = function (event) {
+
+      if (!newsContainer.contains(event.relatedTarget)) {
+
+        newsPaused = false;
+
+        startNewsTimer();
+
+      }
+
+    };
+
+    // Infinite loop correction
+
+    newsTrack.ontransitionend = function (event) {
+
+      if (event.propertyName !== "transform") return;
+
+      if (newsIndex >= newsCount) {
+
+        newsIndex = 0;
+
+        updateNewsPosition(false);
+
+      }
+
+    };
+
+    // =================================
+    // DRAG / SWIPE
+    // =================================
+
+    let startX = 0;
+
+    let currentX = 0;
+
+    let isDragging = false;
+
+    let hasMoved = false;
+
+    newsTrack.onpointerdown = function (event) {
+
+      if (
+        event.pointerType === "mouse" &&
+        event.button !== 0
+      ) return;
+
+      if (newsCount <= 1) return;
+
+      isDragging = true;
+
+      hasMoved = false;
+
+      startX = event.clientX;
+
+      currentX = event.clientX;
+
+      stopNewsTimer();
+
+      newsTrack.style.transition = "none";
+
+      if (newsTrack.setPointerCapture) {
+
+        newsTrack.setPointerCapture(event.pointerId);
+
+      }
+
+    };
+
+    newsTrack.onpointermove = function (event) {
+
+      if (!isDragging) return;
+
+      currentX = event.clientX;
+
+      const distance = currentX - startX;
+
+      if (Math.abs(distance) > 5) {
+
+        hasMoved = true;
+
+      }
+
+      if (!hasMoved) return;
+
+      event.preventDefault();
+
+      const position = -newsIndex * getNewsStep();
+
+      newsTrack.style.transform =
+        "translate3d(" +
+        (position + distance) +
+        "px, 0, 0)";
+
+    };
+
+    function finishDrag() {
+
+      if (!isDragging) return;
+
+      isDragging = false;
+
+      const distance = currentX - startX;
+
+      if (hasMoved) {
+
+        suppressClick = true;
+
+        if (distance < -50) {
+
+          nextNews();
+
+        } else if (distance > 50) {
+
+          previousNews();
+
+        } else {
+
+          updateNewsPosition(true);
+
+        }
+
+        setTimeout(function () {
+
+          suppressClick = false;
+
+        }, 300);
+
+      } else {
+
+        updateNewsPosition(true);
+
+      }
+
+      restartNewsTimer();
+
+    }
+
+    newsTrack.onpointerup = finishDrag;
+
+    newsTrack.onpointercancel = finishDrag;
+
+    // Prevent accidental opening after dragging
+
+    newsTrack.onclick = function (event) {
+
+      if (suppressClick) {
+
+        event.preventDefault();
+
+        event.stopPropagation();
+
+      }
+
+    };
+
+    startNewsTimer();
+
+  }
+
+  // =====================================
+  // LANGUAGE SWITCHING
+  // =====================================
+
+  function setLanguage(language) {
+
+    currentLanguage = language === "th" ? "th" : "en";
+
+    document.documentElement.lang = currentLanguage;
+
+    try {
+
+      localStorage.setItem(
+        "preferred_lang",
+        currentLanguage
+      );
+
+    } catch (error) {
+
+      console.warn("Language preference unavailable:", error);
+
+    }
+
+    document.querySelectorAll("[data-en][data-th]")
+      .forEach(function (element) {
+
+        let text = element.dataset[currentLanguage];
+
+        if (!text) return;
+
+        if (element.classList.contains("body-copy")) {
+
+          if (currentLanguage === "en") {
+
+            text = text
+              .replace(
+                /Catfish of the genus Clarias/g,
+                "<b>Catfish of the genus <i>Clarias</i></b>"
+              )
+              .replace(
+                /The CATFISH BIORESOURCE Project/g,
+                "<b>The CATFISH BIORESOURCE Project</b>"
+              );
+
+          } else {
+
+            text = text
+              .replace(
+                /ปลาดุกสกุล Clarias/g,
+                "<b>ปลาดุกสกุล <i>Clarias</i></b>"
+              )
+              .replace(
+                /โครงการ CATFISH BIORESOURCE: ทรัพยากรชีวภาพปลาดุก/g,
+                "<b>โครงการ CATFISH BIORESOURCE: ทรัพยากรชีวภาพปลาดุก</b>"
+              );
+
+          }
+
+          text = text
+            .replace(
+              /Clarias macrocephalus/g,
+              "<i>Clarias macrocephalus</i>"
+            )
+            .replace(
+              /Clarias gariepinus/g,
+              "<i>Clarias gariepinus</i>"
+            );
+
+          element.innerHTML = text;
+
+        } else {
+
+          element.textContent = text;
+
+        }
+
+      });
+
+    if (toggle) {
+
+      toggle.setAttribute(
+        "aria-label",
+        currentLanguage === "en"
+          ? "Switch to Thai"
+          : "Switch to English"
+      );
+
+    }
+
+    document.title = currentLanguage === "en"
+      ? "CATFISH BIORESOURCE | Kasetsart University"
+      : "CATFISH BIORESOURCE | มหาวิทยาลัยเกษตรศาสตร์";
+
+    renderHomeNewsCards(currentLanguage);
+
+    // Update hero alt text
+
+    if (heroTrack) {
+
+      heroTrack.querySelectorAll("img").forEach(function (img, index) {
+
+        img.alt = currentLanguage === "th"
+          ? "ข่าวสารและกิจกรรม CATFISH BIORESOURCE"
+          : "CATFISH BIORESOURCE News and Activities";
+
+      });
+
+    }
+
+  }
+
+  // =====================================
+  // LANGUAGE BUTTON
+  // =====================================
+
+  if (toggle) {
+
+    toggle.addEventListener("click", function () {
+
+      setLanguage(
+        currentLanguage === "en" ? "th" : "en"
+      );
+
+    });
+
+  }
+
+  // =====================================
+  // INITIALIZE
+  // =====================================
+
+  let savedLanguage = "en";
+
+  try {
+
+    const saved = localStorage.getItem("preferred_lang");
+
+    if (saved === "th" || saved === "en") {
+
+      savedLanguage = saved;
+
+    }
+
+  } catch (error) {
+
+    console.warn("Cannot read language preference:", error);
+
+  }
+
+  setLanguage(savedLanguage);
+
+  renderHeroCarousel();
+
+  // =====================================
+  // RESPONSIVE RESIZE
+  // =====================================
+
+  window.addEventListener("resize", function () {
+
+    clearTimeout(resizeTimer);
+
+    resizeTimer = setTimeout(function () {
+
+      renderHomeNewsCards(currentLanguage);
+
+    }, 250);
+
   });
+
+  // =====================================
+  // PAGE VISIBILITY
+  // =====================================
+
+  document.addEventListener("visibilitychange", function () {
+
+    if (document.hidden) {
+
+      stopNewsTimer();
+
+      stopHeroTimer();
+
+    } else {
+
+      startNewsTimer();
+
+      startHeroTimer();
+
+    }
+
+  });
+
+});
 
   </script>
 
